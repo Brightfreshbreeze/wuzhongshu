@@ -11,6 +11,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "go build 失败，退出码 $LASTEXITCODE" }
     $f = Get-Item -LiteralPath (Join-Path $root '雾中书.exe')
     "编译完成：{0}（{1:N1} MB）" -f $f.FullName, ($f.Length / 1MB)
+
+    # 同步网页版目录（GitHub Pages 从 docs/ 发布）
+    $docs = Join-Path $root 'docs'
+    New-Item -ItemType Directory -Force -Path $docs | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'src\app.html') -Destination (Join-Path $docs 'index.html') -Force
+    "网页版已同步：docs/index.html"
 }
 finally {
     Pop-Location
