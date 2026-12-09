@@ -110,6 +110,8 @@ main{flex:1;display:grid;grid-template-columns:248px minmax(0,1fr) 392px;min-hei
 .lock-title em{font-style:normal;font-family:var(--serif);font-size:12px;color:var(--ink3);letter-spacing:1px;white-space:nowrap}
 .lock-title .ln{flex:1;height:1px;background:repeating-linear-gradient(90deg,var(--line) 0 5px,transparent 5px 9px)}
 .lock-title .x{font-family:var(--sans);font-size:10.5px;color:#8b8272;border:1px solid var(--line);padding:1px 7px;border-radius:20px;background:#fffdf8}
+.toc-item.pk{background:rgba(176,138,79,.09)}
+.toc-item.pk .n{color:var(--gold)}
 .past-head{cursor:pointer}
 .past-head:hover .x{color:var(--accent);border-color:#b9cbbf}
 .past-peek{font-family:var(--serif);font-size:12.5px;color:#a79d8c;padding:0 6px 4px;margin-top:-6px;line-height:1.7;cursor:pointer}
@@ -120,6 +122,14 @@ main{flex:1;display:grid;grid-template-columns:248px minmax(0,1fr) 392px;min-hei
 .endhint{text-align:center;font-size:11px;color:var(--ink3);letter-spacing:1px;margin:30px 0}
 .nextbtn{display:block;margin:0 auto;background:var(--accent);color:#f4f0e4;border-radius:24px;padding:10px 26px;font-size:12.5px;letter-spacing:1px}
 .nextbtn:hover{background:var(--accent2)}
+.rnav{position:sticky;top:-26px;z-index:6;display:flex;align-items:center;gap:8px;padding:10px 0 9px;margin:-26px 0 18px;background:rgba(247,242,231,.95);backdrop-filter:blur(6px);border-bottom:1px solid var(--line2)}
+.rnav button{font-size:11.5px;color:var(--ink2);border:1px solid var(--line);background:#fffdf8;border-radius:20px;padding:3px 11px;white-space:nowrap}
+.rnav button:hover:not(:disabled){color:var(--accent);border-color:#c2d2c6}
+.rnav button:disabled{opacity:.32}
+.rnav .pn{flex:1;text-align:center;font-family:var(--serif);font-size:11.5px;color:var(--ink3);letter-spacing:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.peekbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--ink3);background:rgba(246,239,223,.55);border:1px solid var(--line2);border-radius:10px;padding:8px 12px;margin:0 0 18px}
+.peekbar b{color:var(--ink2);font-weight:500}
+.peekbar button{margin-left:auto;font-size:11px;color:var(--accent);border:1px solid #c2d2c6;background:#fffdf8;border-radius:20px;padding:2px 10px;white-space:nowrap}
 
 /* 右侧面板 */
 .panel{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:rgba(252,249,241,.6)}
@@ -390,7 +400,7 @@ const S = {
   chat: {},            // bookId -> [{who,text}]
   cfg: { url: '', key: '', model: '' },
   open: {},            // bookId -> {章号:true} 已读章节展开
-  ui: { tab: 'chars', q: '', worldKind: '', showFuture: false, role: '', findQ: '' }
+  ui: { tab: 'chars', q: '', worldKind: '', showFuture: false, role: '', findQ: '', peek: null }
 };
 
 /* ========== 存储：轻量走 localStorage，书稿走 IndexedDB ========== */
@@ -434,12 +444,15 @@ function idbGet(k) {
 }
 let _saveTimer = null;
 function save() {
-  const light = { prog: S.prog, marks: S.marks, chat: S.chat, cfg: S.cfg, curId: S.curId, hideDemo: S.hideDemo, ui: { role: S.ui.role } };
-  try { localStorage.setItem(LS, JSON.stringify(light)); } catch (e) { }
+  saveLight();
   clearTimeout(_saveTimer);
   _saveTimer = setTimeout(() => {
     idbSet('mine', S.mine).catch(() => toast('书稿存不下：换小一点的卷再导入'));
   }, 400);
+}
+function saveLight() {
+  const light = { prog: S.prog, marks: S.marks, chat: S.chat, cfg: S.cfg, curId: S.curId, hideDemo: S.hideDemo, ui: { role: S.ui.role } };
+  try { localStorage.setItem(LS, JSON.stringify(light)); } catch (e) { }
 }
 function loadLight() {
   try {
@@ -464,11 +477,10 @@ function pos(b) {
 }
 function setPos(b, c, p) {
   const cc = clamp(c, 0, b.chapters.length - 1);
-  const changed = !S.prog[b.id] || S.prog[b.id].c !== cc;
   S.prog[b.id] = { c: cc, p: clamp(p, -1, (b.chapters[cc].p.length || 1) - 1) };
-  save();
+  S.ui.peek = null;
+  saveLight();
   renderAll();
-  if (changed) setTimeout(() => { const el = $('#reader'); if (el) el.scrollTop = 0; }, 30);
 }
 /* 视野锁：锚点是否已读 */
 function seen(b, a) {
@@ -875,85 +887,103 @@ function renderShelf() {
     };
   });
 }
+let _tocSig = '';
 function renderTOC() {
   const b = book(), p = pos(b);
   $('#tocMeta').textContent = `${p.c + 1} / ${b.chapters.length}`;
-  let html = '', lastV = -1;
-  b.chapters.forEach((ch, i) => {
-    const v = ch.v || 0;
-    if (v !== lastV) {
-      html += `<div class="vol" data-v="${v}" title="双击改卷名">${esc((b.vols[v] || {}).name || '第' + (v + 1) + '卷')}<span>${volRange(b).find(r => r.v === v).from + 1}–${volRange(b).find(r => r.v === v).to + 1}</span></div>`;
-      lastV = v;
-    }
-    html += `<div class="toc-item ${i === p.c ? 'on' : ''} ${i > p.c ? 'lock' : ''}" data-c="${i}">
-      <span class="n">${i + 1}</span><span>${esc(ch.t.replace(/^第\s*[0-9零一二三四五六七八九十百千万两]+\s*[章回节]\s*/, ''))}</span></div>`;
-  });
-  const box = $('#toc');
-  box.innerHTML = html;
-  $$('#toc .toc-item').forEach(el => { el.onclick = () => setPos(b, +el.dataset.c, -1); });
-  $$('#toc .vol').forEach(el => {
-    el.ondblclick = e => {
-      e.stopPropagation();
-      const v = +el.dataset.v;
-      const cur2 = (b.vols[v] || {}).name || '';
-      openRename('给这一卷改名', '只改这一卷的名字，章节不动。', cur2, nv => {
-        b.vols[v] = Object.assign({}, b.vols[v], { name: nv || cur2 });
-        save(); renderAll();
-      });
-    };
+  const sig = [b.id, b.chapters.length, b.vols.map(v => v.name || '').join('~')].join('#');
+  if (sig !== _tocSig) {
+    _tocSig = sig;
+    const rs = volRange(b);
+    let html = '', lastV = -1;
+    b.chapters.forEach((ch, i) => {
+      const v = ch.v || 0;
+      if (v !== lastV) {
+        const r = rs.find(x => x.v === v) || { from: i, to: i };
+        html += `<div class="vol" data-v="${v}" title="双击改卷名">${esc((b.vols[v] || {}).name || '第' + (v + 1) + '卷')}<span>${r.from + 1}–${r.to + 1}</span></div>`;
+        lastV = v;
+      }
+      html += `<div class="toc-item" data-c="${i}">
+        <span class="n">${i + 1}</span><span>${esc(ch.t.replace(/^第\s*[0-9零一二三四五六七八九十百千万两]+\s*[章回节]\s*/, ''))}</span></div>`;
+    });
+    const box = $('#toc');
+    box.innerHTML = html;
+    $$('#toc .toc-item').forEach(el => { el.onclick = () => setPos(b, +el.dataset.c, -1); });
+    $$('#toc .vol').forEach(el => {
+      el.ondblclick = e => {
+        e.stopPropagation();
+        const v = +el.dataset.v;
+        const cur2 = (b.vols[v] || {}).name || '';
+        openRename('给这一卷改名', '只改这一卷的名字，章节不动。', cur2, nv => {
+          b.vols[v] = Object.assign({}, b.vols[v], { name: nv || cur2 });
+          save(); renderAll();
+        });
+      };
+    });
+  }
+  const pkI = (typeof S.ui.peek === 'number' && S.ui.peek !== p.c) ? S.ui.peek : -1;
+  $$('#toc .toc-item').forEach((el, i) => {
+    const on = i === p.c, lock = i > p.c, pk = i === pkI;
+    if (el._on !== on) { el.classList.toggle('on', on); el._on = on; }
+    if (el._lock !== lock) { el.classList.toggle('lock', lock); el._lock = lock; }
+    if (el._pk !== pk) { el.classList.toggle('pk', pk); el._pk = pk; }
   });
   const cur = $('#toc .toc-item.on');
-  if (cur) cur.scrollIntoView({ block: 'center' });
+  if (cur) {
+    const sh = $('.shelf'), r = cur.getBoundingClientRect(), sr = sh.getBoundingClientRect();
+    if (r.top < sr.top + 8 || r.bottom > sr.bottom - 8) cur.scrollIntoView({ block: 'center' });
+  }
 }
 
 /* ========== 正文 ========== */
 function renderReader() {
   const b = book(), p = pos(b);
-  const ch = b.chapters[p.c];
   const box = $('#reader');
-  let html = '';
-  const volNow = volName(b, p.c);
+  const total = b.chapters.length;
+  if (!total) { box.innerHTML = '<p class="para">这本书还没有章节。</p>'; return; }
+  const pk = S.ui.peek;
+  const peeking = typeof pk === 'number' && pk >= 0 && pk < total && pk !== p.c;
+  const ci = peeking ? pk : p.c;
+  const c = b.chapters[ci];
+  if (!c) { box.innerHTML = ''; return; }
+  const isCur = ci === p.c;
+  const key = b.id + ':' + ci;
+  const keep = (S._rKey === key) ? box.scrollTop : 0;
+  const volNow = volName(b, ci);
+  const pTxt = p.p < 0 ? '开头' : ('第 ' + (p.p + 1) + ' 段');
+  const newVol = ci === 0 || (c.v || 0) !== (b.chapters[ci - 1].v || 0);
 
-  for (let ci = 0; ci < b.chapters.length; ci++) {
-    const c = b.chapters[ci];
-    if (ci > p.c + 1) break;
-    const newVol = ci === 0 || (c.v || 0) !== (b.chapters[ci - 1].v || 0);
-
-    if (ci === p.c) {
-      if (newVol) html += `<div class="xvol">${esc((b.vols[c.v || 0] || {}).name || '')}</div>`;
-      html += `<div class="rhead"><h1>${esc(c.t)}</h1>
-        <div class="sys"><span>${esc(volNow)}</span><span>·</span><span>第 ${ci + 1} / ${b.chapters.length} 章</span>
-        <span>·</span><span>读到第 ${p.p + 1} 段，视野锁在此</span></div></div>`;
-      c.p.forEach((t, pi) => {
-        const cur = pi === p.p ? ' cur' : '';
-        html += `<p class="para${cur}" data-c="${ci}" data-p="${pi}">${esc(t)}
-          <span class="pacts"><button data-act="read">读到这</button><button data-act="talk">聊这段</button></span></p>`;
-      });
-      const isLast = ci === b.chapters.length - 1;
-      html += `<div class="endhint">· 本章完 ·</div>`;
-      if (!isLast) html += `<button class="nextbtn" data-next="1">读下一章</button>`;
-      continue;
-    }
-    if (ci === p.c + 1) {
-      html += `<div class="lock-title"><em>下一章 · ${esc(c.t)}</em><span class="ln"></span></div>
-        <div class="lock-card" data-jump="${ci}"><b>这一章还没走到</b>
-        <p>点一下直接翻过去。人物、世界观、时间线会跟着你的位置一起长出来。</p></div>`;
-      break;
-    }
-    // 已读章节
-    const opened = S.open[b.id] && S.open[b.id][ci];
-    if (newVol) html += `<div class="xvol">${esc((b.vols[c.v || 0] || {}).name || '')}</div>`;
-    html += `<div class="lock-title past-head" data-open="${ci}"><em>${esc(c.t)}（已读）</em><span class="ln"></span><span class="x">${opened ? '收起' : '展开'}</span></div>`;
-    if (opened) {
-      c.p.forEach((t, pi) => {
-        html += `<p class="para past" data-c="${ci}" data-p="${pi}">${esc(t)}
-          <span class="pacts"><button data-act="read">读到这</button><button data-act="talk">聊这段</button></span></p>`;
-      });
-    } else {
-      html += `<div class="past-peek" data-open="${ci}">${esc((c.p[0] || '').slice(0, 46))}…</div>`;
-    }
+  let html = `<div class="rnav">
+    <button data-nav="prev" ${ci === 0 ? 'disabled' : ''}>← 上一章</button>
+    <span class="pn">第 ${ci + 1} / ${total} 章 · ${esc(volNow)}</span>
+    <button data-nav="next" ${ci === total - 1 ? 'disabled' : ''}>下一章 →</button>
+    <button data-nav="toc">目录</button>
+  </div>`;
+  if (peeking) {
+    html += `<div class="peekbar">回看模式 · 进度仍停在<b>第 ${p.c + 1} 章 ${pTxt}</b>，翻这里不算读<button data-nav="back">回到进度</button></div>`;
+  } else if (p.c > 0) {
+    html += `<div class="peekbar">前面 ${p.c} 章已读 · 进度：<b>第 ${p.c + 1} 章 ${pTxt}</b><button data-nav="prev">回看上一章</button></div>`;
   }
+  if (newVol) html += `<div class="xvol">${esc((b.vols[c.v || 0] || {}).name || '')}</div>`;
+  html += `<div class="rhead"><h1>${esc(c.t)}</h1>
+    <div class="sys"><span>${esc(volNow)}</span><span>·</span><span>第 ${ci + 1} / ${total} 章</span><span>·</span>
+    <span>${isCur ? '读到' + pTxt + '，视野锁在此' : '回看'}</span></div></div>`;
+
+  c.p.forEach((t, pi) => {
+    const cur = isCur && pi === p.p ? ' cur' : '';
+    html += `<p class="para${isCur ? '' : ' past'}${cur}" data-c="${ci}" data-p="${pi}">${esc(t)}
+      <span class="pacts"><button data-act="read">读到这</button><button data-act="talk">聊这段</button></span></p>`;
+  });
+  html += `<div class="endhint">· 本章完 ·</div>`;
+  if (isCur && ci < total - 1) {
+    html += `<div class="lock-title"><em>下一章 · ${esc(b.chapters[ci + 1].t)}</em><span class="ln"></span></div>
+      <div class="lock-card" data-jump="${ci + 1}"><b>这一章还没走到</b>
+      <p>点一下直接翻过去。人物、世界观、时间线会跟着你的位置一起长出来。</p></div>`;
+  }
+
   box.innerHTML = html;
+  box.scrollTop = keep;
+  S._rKey = key;
 
   box.querySelectorAll('[data-act]').forEach(btn => {
     btn.onclick = e => {
@@ -964,16 +994,29 @@ function renderReader() {
       else { setPos(b, c, pi); S.ui.tab = 'chat'; renderAll(); setTimeout(() => $('#askBox') && $('#askBox').focus(), 80); }
     };
   });
-  box.querySelectorAll('[data-open]').forEach(el => {
-    el.onclick = () => {
-      S.open[b.id] = S.open[b.id] || {};
-      const k = +el.dataset.open;
-      S.open[b.id][k] = !S.open[b.id][k];
-      renderReader();
-    };
+  box.querySelectorAll('[data-jump]').forEach(el => {
+    el.onclick = () => setPos(b, +el.dataset.jump, -1);
   });
-  box.querySelectorAll('[data-jump],[data-next]').forEach(el => {
-    el.onclick = () => setPos(b, p.c + 1, -1);
+  box.querySelectorAll('[data-nav]').forEach(el => {
+    el.onclick = () => {
+      const k = el.dataset.nav;
+      if (k === 'toc') {
+        const t = $('#toc .toc-item.on');
+        if (t) t.scrollIntoView({ block: 'center' });
+        return;
+      }
+      if (k === 'back') { S.ui.peek = null; renderReader(); renderTOC(); return; }
+      if (k === 'prev') {
+        if (peeking) S.ui.peek = (ci - 1 >= p.c) ? null : ci - 1;
+        else if (p.c > 0) S.ui.peek = p.c - 1;
+        renderReader(); renderTOC();
+        return;
+      }
+      if (k === 'next') {
+        if (peeking) { const n = ci + 1; S.ui.peek = (n >= p.c) ? null : n; renderReader(); renderTOC(); }
+        else if (ci < total - 1) setPos(b, ci + 1, -1);
+      }
+    };
   });
 }
 
@@ -1641,8 +1684,8 @@ function renderAll() {
 }
 /* 书架空着（演示书已移出且没有任何导入的书）时的占位 */
 function renderEmptyShelf() {
-  const box = $('#reader');
-  box.innerHTML = `<div class="empty-shelf">
+  _tocSig = '';
+  $('#reader').innerHTML = `<div class="empty-shelf">
     <h1>书架是空的</h1>
     <p>左侧点「＋ 导入 / 追加一卷」选一个 TXT，或者直接把书稿粘进来。每个文件会成为一个卷。</p>
     <p class="dim">想先看看这个工具能做什么，可以点左侧「恢复演示书」，载入内置的示例书稿《${esc(DEMO.title)}》。</p>
@@ -1686,6 +1729,7 @@ async function boot() {
   S.mine = S.mine.map(normalize);
   if (!allBooks().some(b => b.id === S.curId)) S.curId = (allBooks()[0] || DEMO).id;
   const b = book();
+  if (!allBooks().length) { bindUI(); return renderAll(); }
   if (!b.analyzed && b.chapters.length) {
     toast('首次打开，正在整理这本书…', 1600);
     await analyzeBook(b);
