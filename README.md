@@ -10,7 +10,7 @@
 
 **方式二 · Windows 桌面版**
 
-从 [Releases](https://github.com/Brightfreshbreeze/wuzhongshu/releases/latest) 下载 `Wuzhongshu-v1.0.0-win64.exe`，双击即用，不需要安装 Go 或任何运行库。
+从 [Releases](https://github.com/Brightfreshbreeze/wuzhongshu/releases/latest) 下载 `Wuzhongshu-v1.0.1-win64.exe`，双击即用，不需要安装 Go 或任何运行库。
 
 > 首次运行可能弹出蓝色的「Windows 已保护你的电脑」提示，点「更多信息」→「仍要运行」就能打开。这是程序没有购买代码签名证书导致的，不是检测到病毒。不放心可以先用网页版，或者按下面的步骤自己编译。
 
